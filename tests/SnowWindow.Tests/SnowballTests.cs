@@ -360,6 +360,46 @@ public class SnowballTests
     }
 
     [Fact]
+    public void Rubbing_at_the_snowball_limit_is_counted_so_the_user_can_be_told()
+    {
+        var sim = NewSim();
+        var windows = new[] { new WindowSnapshot(1, new RectI(400, 300, 1200, 800), true) };
+        sim.Update(Dt, windows, NoCursor);
+        var pile = sim.FindWindowPile(1)!;
+        Array.Fill(pile.H, 8f);
+        for (int i = 0; i < SnowSimulation.MaxSnowballs; i++)
+        {
+            sim.AddSnowball(20 + i * 70, 850, 5); // 창 아래에서 바닥으로 떨어진다(창 더미에는 눈덩이가 없다)
+        }
+
+        for (int i = 0; i < 90; i++)
+        {
+            sim.Update(Dt, windows, Rub(i, 800, 296));
+        }
+
+        Assert.True(sim.SnowballLimitHits > 0, "한도라서 뭉치지 못한 것을 알 수 있어야 한다");
+        Assert.Equal(SnowSimulation.MaxSnowballs, sim.Snowballs.Count);
+        Assert.DoesNotContain(sim.Snowballs, b => b.Pile == pile);
+    }
+
+    [Fact]
+    public void Rubbing_below_the_limit_does_not_count_as_hitting_it()
+    {
+        var sim = NewSim();
+        var windows = new[] { new WindowSnapshot(1, new RectI(400, 300, 1200, 800), true) };
+        sim.Update(Dt, windows, NoCursor);
+        Array.Fill(sim.FindWindowPile(1)!.H, 8f);
+
+        for (int i = 0; i < 90; i++)
+        {
+            sim.Update(Dt, windows, Rub(i, 800, 296));
+        }
+
+        Assert.Single(sim.Snowballs);
+        Assert.Equal(0, sim.SnowballLimitHits);
+    }
+
+    [Fact]
     public void Clearing_snow_removes_snowballs()
     {
         var sim = NewSim();

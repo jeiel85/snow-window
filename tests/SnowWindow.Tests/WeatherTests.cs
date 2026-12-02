@@ -154,4 +154,65 @@ public class WeatherTests
         Assert.Equal(new CurrentWeather(0, 0), Weather.ParseCurrentWeather("""{ "current": { "weather_code": 0 } }"""));
         Assert.Null(Weather.ParseCurrentWeather("""{ "error": true, "reason": "Latitude must be in range" }"""));
     }
+
+    private static readonly DateTime Noon = new(2026, 12, 1, 12, 0, 0);
+
+    [Fact]
+    public void A_recent_result_is_kept_after_a_failed_check()
+    {
+        var snowing = new WeatherState("Seoul", 73, SnowIntensity.Normal, Noon, null);
+
+        var state = WeatherWatcher.AfterFailure(snowing, "Seoul", "연결 실패", Noon.AddMinutes(90));
+
+        Assert.Equal(SnowIntensity.Normal, state.Snow);
+        Assert.Equal(73, state.Code);
+        Assert.Equal(Noon, state.CheckedAt); // 마지막으로 확인한 시각은 그대로
+        Assert.Equal("연결 실패", state.Error);
+    }
+
+    [Fact]
+    public void Snow_stops_when_the_weather_could_not_be_checked_for_too_long()
+    {
+        var snowing = new WeatherState("Seoul", 75, SnowIntensity.Heavy, Noon, "연결 실패");
+
+        var state = WeatherWatcher.AfterFailure(snowing, "", "연결 실패", Noon + WeatherWatcher.StaleAfter + TimeSpan.FromMinutes(1));
+
+        Assert.Null(state.Snow);
+        Assert.True(state.Code < 0, "오래된 날씨는 '모름'으로 돌린다");
+        Assert.Equal("Seoul", state.Place);
+        Assert.Equal("연결 실패", state.Error);
+    }
+
+    [Fact]
+    public void A_first_failed_check_means_unknown_weather()
+    {
+        var state = WeatherWatcher.AfterFailure(null, "Busan", "응답 없음", Noon);
+
+        Assert.Equal(new WeatherState("Busan", -1, null, Noon, "응답 없음"), state);
+    }
+
+    [Fact]
+    public void Failure_reasons_tell_rate_limits_and_changed_responses_apart()
+    {
+        Assert.Equal("요청 한도 초과(HTTP 429)",
+            Weather.DescribeFailure(new HttpRequestException("x", null, System.Net.HttpStatusCode.TooManyRequests)));
+        Assert.Equal("서비스 오류(HTTP 503)",
+            Weather.DescribeFailure(new HttpRequestException("x", null, System.Net.HttpStatusCode.ServiceUnavailable)));
+        Assert.Equal("연결 실패", Weather.DescribeFailure(new HttpRequestException("No such host is known.")));
+        Assert.Equal("응답 없음", Weather.DescribeFailure(new TaskCanceledException()));
+        Assert.Equal("응답 형식이 바뀜", Weather.DescribeFailure(new System.Text.Json.JsonException()));
+        Assert.Equal("응답에 필요한 값이 없음", Weather.DescribeFailure(new InvalidDataException("날씨 응답에 현재 날씨가 없습니다.")));
+    }
+
+    [Fact]
+    public async Task A_failed_location_lookup_reports_the_last_providers_reason()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => Weather.LocateAsync(
+            ["https://a.example/", "https://b.example/"],
+            (_, _) => Task.FromException<string>(new HttpRequestException("x", null, System.Net.HttpStatusCode.TooManyRequests)),
+            TimeSpan.FromSeconds(1),
+            CancellationToken.None));
+
+        Assert.Equal("위치 확인 실패 — 요청 한도 초과(HTTP 429)", Weather.DescribeFailure(ex));
+    }
 }

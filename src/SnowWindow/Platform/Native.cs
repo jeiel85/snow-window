@@ -37,6 +37,32 @@ internal static class Native
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_CAPTURECHANGED = 0x0215;
+    public const uint WM_RBUTTONDOWN = 0x0204;
+    public const uint WM_MBUTTONDOWN = 0x0207;
+    public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_XBUTTONDOWN = 0x020B;
+    public const uint WM_MOUSEHWHEEL = 0x020E;
+    public const int XBUTTON1 = 0x0001;
+    public const int XBUTTON2 = 0x0002;
+
+    public const int VK_LBUTTON = 0x01;
+    public const int VK_RBUTTON = 0x02;
+    public const int VK_MBUTTON = 0x04;
+    public const int VK_XBUTTON1 = 0x05;
+    public const int VK_XBUTTON2 = 0x06;
+    public const int SM_SWAPBUTTON = 23;
+
+    public const uint INPUT_MOUSE = 0;
+    public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    public const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+    public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+    public const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
+    public const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
+    public const uint MOUSEEVENTF_XDOWN = 0x0080;
+    public const uint MOUSEEVENTF_XUP = 0x0100;
+    public const uint MOUSEEVENTF_WHEEL = 0x0800;
+    public const uint MOUSEEVENTF_HWHEEL = 0x1000;
     public const nint MA_NOACTIVATE = 3;
     public const int IDC_HAND = 32649;
     public const int WHITE_BRUSH = 0;
@@ -122,6 +148,25 @@ internal static class Native
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     public delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    /// <summary>INPUT 공용체 중 가장 큰 MOUSEINPUT만 둔다(크기가 같으므로 cbSize로 그대로 쓸 수 있다).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT
+    {
+        public uint type;
+        public MOUSEINPUT mi;
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     public delegate bool MonitorEnumProc(nint hMonitor, nint hdc, nint lprcMonitor, nint dwData);
@@ -234,6 +279,17 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern nint SetCapture(nint hwnd);
+
+    /// <summary>마우스 단추는 버튼 바꾸기 설정과 상관없이 물리 단추의 상태를 돌려준다.</summary>
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vk);
+
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int index);
+
+    /// <summary>다른 무결성 수준(관리자 권한 창 등)이 막으면 실패해도 0을 돌려주지 않을 수 있다(UIPI).</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint count, [In] INPUT[] inputs, int size);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -22,6 +22,7 @@ internal sealed class TrayApp : ApplicationContext
     // 업데이트: 시작 1분 뒤 처음 확인하고, 그 뒤로 하루에 한 번 확인한다. 설치는 사용자가 누를 때만.
     private static readonly TimeSpan FirstUpdateCheckDelay = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan UpdateRetryInterval = TimeSpan.FromHours(1); // 확인에 실패했으면(오프라인 등) 이만큼 뒤에 다시
     private readonly ToolStripMenuItem _installItem;
     private readonly ToolStripMenuItem _autoCheckItem;
     private readonly System.Windows.Forms.Timer _updateTimer;
@@ -122,6 +123,9 @@ internal sealed class TrayApp : ApplicationContext
 
         _engine = new SnowEngine(EffectiveEnabled, EffectiveIntensity, _settings.MouseInteraction, _settings.SmoothMotion);
         _engine.Faulted += message => _ui.Post(_ => OnEngineFaulted(message), null);
+        _engine.SnowballLimitReached += () => _ui.Post(_ => ShowBalloon(
+            $"눈덩이가 {SnowSimulation.MaxSnowballs}개라 더 뭉칠 수 없어요.\n오래된 눈덩이를 세게 던져 부수거나 '쌓인 눈 치우기'로 치워 주세요.",
+            ToolTipIcon.Info), null);
         _engine.Start();
 
         _weather.Changed += OnWeatherChanged;
@@ -224,11 +228,12 @@ internal sealed class TrayApp : ApplicationContext
 
         if (state.Code < 0)
         {
-            return "날씨를 확인하지 못했어요. 15분 뒤에 다시 확인합니다.";
+            string reason = state.Error != null ? $" ({state.Error})" : "";
+            return $"날씨를 확인하지 못했어요{reason}. 15분 뒤에 다시 확인합니다.";
         }
 
         string snow = state.Snow is { } level ? $"눈 {IntensityLabels[level]}" : "눈 안 옴";
-        string stale = state.Error != null ? " (최근 확인 실패)" : "";
+        string stale = state.Error != null ? $" (최근 확인 실패: {state.Error})" : "";
         return $"{state.Place}: {Weather.Describe(state.Code)} — {snow}{stale}";
     }
 
@@ -365,6 +370,11 @@ internal sealed class TrayApp : ApplicationContext
             CleanupUpdateLeftovers();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var release = await Updater.CheckAsync(cts.Token);
+            if (_updateTimer.Interval == (int)UpdateRetryInterval.TotalMilliseconds)
+            {
+                _updateTimer.Interval = (int)UpdateCheckInterval.TotalMilliseconds; // 다시 확인되면 하루 간격으로
+            }
+
             if (release != null && release.Version > Updater.CurrentVersion)
             {
                 _pendingRelease = release;
@@ -392,6 +402,12 @@ internal sealed class TrayApp : ApplicationContext
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
             Log.Warn("업데이트를 확인하지 못했습니다", ex);
+            if (_updateTimer.Interval > (int)UpdateRetryInterval.TotalMilliseconds)
+            {
+                // 하루를 기다리지 않고 한 시간 뒤에 다시 확인한다(자동 확인이 꺼져 있으면 타이머는 그대로 멈춰 있다).
+                _updateTimer.Interval = (int)UpdateRetryInterval.TotalMilliseconds;
+                Log.Info($"{UpdateRetryInterval.TotalHours:0}시간 뒤에 업데이트를 다시 확인합니다");
+            }
             if (manual)
             {
                 ShowError($"업데이트를 확인하지 못했습니다.\n{ex.Message}");
