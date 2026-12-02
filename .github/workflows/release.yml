@@ -60,4 +60,13 @@ jobs:
 
           "@
           Set-Content -Path notes.md -Value $notes -Encoding utf8
-          gh release create $tag $asset --title "Snow Window $tag" --notes-file notes.md --generate-notes --verify-tag
+          # 초안으로 만들어 exe까지 올린 뒤 공개한다. 바로 공개하면 업로드가 실패했을 때 자산 없는 릴리스가
+          # "최신"이 되어 releases/latest/download 링크가 404가 된다.
+          gh release create $tag $asset --draft --title "Snow Window $tag" --notes-file notes.md --generate-notes --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw "릴리스 초안을 만들지 못했습니다 (exit $LASTEXITCODE)." }
+          $uploaded = (gh release view $tag --json assets | ConvertFrom-Json).assets | Where-Object name -eq $asset
+          if ($LASTEXITCODE -ne 0 -or -not $uploaded -or $uploaded.size -ne (Get-Item $asset).Length) {
+            throw "초안에 $asset 이 빌드한 크기대로 올라가지 않았습니다. 초안을 확인하세요."
+          }
+          gh release edit $tag --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "릴리스 초안을 공개하지 못했습니다 (exit $LASTEXITCODE)." }
