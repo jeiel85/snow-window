@@ -62,6 +62,59 @@ public class GrabHandleTests
         Assert.Equal(IntPtr.Size == 8 ? 40 : 28, Marshal.SizeOf<Native.INPUT>());
     }
 
+    private static nint Point(int x, int y) => (nint)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+
+    [Fact]
+    public void Button_messages_carry_client_coordinates_and_wheel_messages_screen_coordinates()
+    {
+        Assert.Equal((12, 30, false), GrabHandle.MessagePoint(Native.WM_LBUTTONDOWN, Point(12, 30)));
+        Assert.Equal((5, 7, false), GrabHandle.MessagePoint(Native.WM_XBUTTONDOWN, Point(5, 7)));
+        Assert.Equal((-1500, -40, true), GrabHandle.MessagePoint(Native.WM_MOUSEWHEEL, Point(-1500, -40))); // 왼쪽·위 모니터
+        Assert.Equal((2500, 900, true), GrabHandle.MessagePoint(Native.WM_MOUSEHWHEEL, Point(2500, 900)));
+    }
+
+    public static TheoryData<int, int, int, int> Desktops => new()
+    {
+        { 0, 0, 1920, 1080 },        // 모니터 하나
+        { -1920, 0, 3840, 1080 },    // 주 모니터 왼쪽에 하나 더
+        { -2560, -360, 6400, 1440 }, // 배율이 다른 모니터 둘, 위로 어긋남
+        { 0, 0, 7680, 2160 },
+    };
+
+    [Theory]
+    [MemberData(nameof(Desktops))]
+    public void Absolute_coordinates_land_on_the_exact_pixel(int left, int top, int width, int height)
+    {
+        var screen = new GrabHandle.VirtualScreen(left, top, width, height);
+        for (int i = 0; i < width; i += 7)
+        {
+            int x = left + i;
+            int y = top + i % height;
+            var (dx, dy) = GrabHandle.ToAbsolute(x, y, screen);
+
+            Assert.InRange(dx, 0, 65535);
+            Assert.InRange(dy, 0, 65535);
+            // 시스템이 절대 좌표를 되돌리는 방식: left + n × width / 65536 (내림)
+            Assert.Equal(x, left + (int)((long)dx * width >> 16));
+            Assert.Equal(y, top + (int)((long)dy * height >> 16));
+        }
+
+        var (lastX, lastY) = GrabHandle.ToAbsolute(left + width - 1, top + height - 1, screen);
+        Assert.Equal(left + width - 1, left + (int)((long)lastX * width >> 16));
+        Assert.Equal(top + height - 1, top + (int)((long)lastY * height >> 16));
+    }
+
+    [Fact]
+    public void Points_outside_the_desktop_are_clamped_to_its_edge()
+    {
+        var screen = new GrabHandle.VirtualScreen(-1920, 0, 3840, 1080);
+
+        Assert.Equal((0, 0), GrabHandle.ToAbsolute(-5000, -10, screen));
+        var (dx, dy) = GrabHandle.ToAbsolute(9000, 5000, screen);
+        Assert.Equal(1919, -1920 + (int)((long)dx * 3840 >> 16));
+        Assert.Equal(1079, (int)((long)dy * 1080 >> 16));
+    }
+
     [Fact]
     public void Other_messages_are_not_replayed()
     {

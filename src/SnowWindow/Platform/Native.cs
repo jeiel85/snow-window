@@ -51,8 +51,13 @@ internal static class Native
     public const int VK_XBUTTON1 = 0x05;
     public const int VK_XBUTTON2 = 0x06;
     public const int SM_SWAPBUTTON = 23;
+    public const int SM_XVIRTUALSCREEN = 76;
+    public const int SM_YVIRTUALSCREEN = 77;
+    public const int SM_CXVIRTUALSCREEN = 78;
+    public const int SM_CYVIRTUALSCREEN = 79;
 
     public const uint INPUT_MOUSE = 0;
+    public const uint MOUSEEVENTF_MOVE = 0x0001;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     public const uint MOUSEEVENTF_LEFTUP = 0x0004;
     public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -63,6 +68,8 @@ internal static class Native
     public const uint MOUSEEVENTF_XUP = 0x0100;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
     public const uint MOUSEEVENTF_HWHEEL = 0x1000;
+    public const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    public const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     public const nint MA_NOACTIVATE = 3;
     public const int IDC_HAND = 32649;
     public const int WHITE_BRUSH = 0;
@@ -286,6 +293,10 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ClientToScreen(nint hwnd, ref POINT point);
 
     /// <summary>다른 무결성 수준(관리자 권한 창 등)이 막으면 실패해도 0을 돌려주지 않을 수 있다(UIPI).</summary>
     [DllImport("user32.dll", SetLastError = true)]

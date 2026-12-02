@@ -154,7 +154,7 @@ internal sealed class GrabHandle : IDisposable
                 }
                 else
                 {
-                    PassThrough(msg, wParam); // 창이 따라가기 전에 눈덩이가 비켜났다
+                    PassThrough(msg, wParam, lParam); // 창이 따라가기 전에 눈덩이가 비켜났다
                 }
 
                 return 0;
@@ -166,7 +166,7 @@ internal sealed class GrabHandle : IDisposable
             case Native.WM_MOUSEHWHEEL:
                 if (!Holding)
                 {
-                    PassThrough(msg, wParam);
+                    PassThrough(msg, wParam, lParam);
                 }
 
                 return msg == Native.WM_XBUTTONDOWN ? 1 : 0; // WM_XBUTTONDOWN은 처리했으면 TRUE
@@ -192,13 +192,24 @@ internal sealed class GrabHandle : IDisposable
         return Native.DefWindowProcW(_hwnd, msg, wParam, lParam);
     }
 
-    /// <summary>창을 숨기고 같은 입력을 다시 보내 커서 아래 창이 받게 한다.</summary>
-    private void PassThrough(uint msg, nint wParam)
+    /// <summary>
+    /// 창을 숨기고 같은 입력을 다시 보내 아래 창이 받게 한다. 메시지는 프레임마다 한 번 꺼내므로 그사이 커서가
+    /// 움직였을 수 있다. 그때는 누른 자리로 커서를 옮겨 입력을 보내고 지금 자리로 되돌린다(한 번의 SendInput이라
+    /// 사용자 입력이 끼어들지 않는다).
+    /// </summary>
+    private void PassThrough(uint msg, nint wParam, nint lParam)
     {
         bool swapped = Native.GetSystemMetrics(Native.SM_SWAPBUTTON) != 0;
         if (PassThroughFor(msg, wParam, swapped) is not { } input)
         {
             return;
+        }
+
+        var (px, py, isScreen) = MessagePoint(msg, lParam);
+        var pressed = new Native.POINT { X = px, Y = py };
+        if (!isScreen && !Native.ClientToScreen(_hwnd, ref pressed))
+        {
+            pressed = new Native.POINT { X = _x + px, Y = _y + py }; // 테두리 없는 팝업이라 창 위치가 곧 클라이언트 원점
         }
 
         if (_shown)
@@ -209,19 +220,84 @@ internal sealed class GrabHandle : IDisposable
 
         // 이 메시지를 늦게 꺼냈다면 단추를 이미 놓았을 수 있다. 그때는 놓기까지 보내 아래 창에 단추가 눌린 채로 남지 않게 한다.
         bool stillDown = input.PhysicalVk != 0 && (Native.GetAsyncKeyState(input.PhysicalVk) & 0x8000) != 0;
-        var inputs = new Native.INPUT[stillDown || input.UpFlags == 0 ? 1 : 2];
-        inputs[0] = MouseInput(input.DownFlags, input.Data);
-        if (inputs.Length == 2)
+        bool moved = Native.GetCursorPos(out var now) && (now.X != pressed.X || now.Y != pressed.Y);
+        var screen = new VirtualScreen(
+            Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN), Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN),
+            Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN), Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN));
+
+        var inputs = new List<Native.INPUT>(4);
+        if (moved)
         {
-            inputs[1] = MouseInput(input.UpFlags, input.Data);
+            inputs.Add(MoveTo(pressed.X, pressed.Y, screen));
         }
 
-        if (Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Native.INPUT>()) == 0)
+        inputs.Add(MouseInput(input.DownFlags, input.Data));
+        if (!stillDown && input.UpFlags != 0)
+        {
+            inputs.Add(MouseInput(input.UpFlags, input.Data));
+        }
+
+        if (moved)
+        {
+            inputs.Add(MoveTo(now.X, now.Y, screen)); // 단추를 누르고 있으면 아래 창에는 누른 자리에서 끈 것으로 보인다
+        }
+
+        var array = inputs.ToArray();
+        if (Native.SendInput((uint)array.Length, array, Marshal.SizeOf<Native.INPUT>()) == 0)
         {
             SnowWindow.App.Log.Warn($"눈덩이 위 입력을 아래 창으로 넘기지 못했습니다 (메시지 0x{msg:X4}, 오류 {Marshal.GetLastPInvokeError()})");
         }
 
         _passedVk = stillDown ? input.PhysicalVk : 0;
+    }
+
+    private static Native.INPUT MoveTo(int x, int y, VirtualScreen screen)
+    {
+        var (dx, dy) = ToAbsolute(x, y, screen);
+        return new Native.INPUT
+        {
+            type = Native.INPUT_MOUSE,
+            mi = new Native.MOUSEINPUT
+            {
+                dx = dx,
+                dy = dy,
+                dwFlags = Native.MOUSEEVENTF_MOVE | Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK,
+            },
+        };
+    }
+
+    /// <summary>가상 데스크톱(모든 모니터를 덮는 사각형). Per-Monitor V2라 물리 픽셀이다.</summary>
+    internal readonly record struct VirtualScreen(int Left, int Top, int Width, int Height);
+
+    /// <summary>
+    /// 마우스 메시지의 lParam 좌표. 단추 메시지는 클라이언트 좌표, 휠 메시지는 화면 좌표다(<paramref name="IsScreen"/>).
+    /// 왼쪽·위 모니터에서는 음수일 수 있어 부호 있는 16비트로 읽는다.
+    /// </summary>
+    internal static (int X, int Y, bool IsScreen) MessagePoint(uint msg, nint lParam)
+    {
+        int x = (short)((long)lParam & 0xFFFF);
+        int y = (short)(((long)lParam >> 16) & 0xFFFF);
+        return (x, y, msg is Native.WM_MOUSEWHEEL or Native.WM_MOUSEHWHEEL);
+    }
+
+    /// <summary>
+    /// 화면 좌표(물리 픽셀)를 MOUSEEVENTF_VIRTUALDESK 절대 좌표(0~65535)로 바꾼다.
+    /// 시스템은 절대 좌표 n을 left + n × width / 65536(내림)으로 되돌리므로, 올림으로 나눠야 정확히 그 픽셀로 간다.
+    /// </summary>
+    internal static (int Dx, int Dy) ToAbsolute(int x, int y, VirtualScreen screen)
+    {
+        static int Axis(int value, int origin, int size)
+        {
+            if (size <= 0)
+            {
+                return 0;
+            }
+
+            long k = Math.Clamp((long)value - origin, 0, size - 1);
+            return (int)Math.Min(65535, (k * 65536 + size - 1) / size);
+        }
+
+        return (Axis(x, screen.Left, screen.Width), Axis(y, screen.Top, screen.Height));
     }
 
     private static Native.INPUT MouseInput(uint flags, uint data) => new()
