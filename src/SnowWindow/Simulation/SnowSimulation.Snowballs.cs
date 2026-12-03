@@ -50,6 +50,12 @@ public sealed partial class SnowSimulation
 
     public bool IsCarrying => _carried != null;
 
+    /// <summary>
+    /// 눈덩이가 <see cref="MaxSnowballs"/>개라 문질러도 새로 뭉치지 못한 프레임 수(누적).
+    /// 호출자가 늘어나는 것을 보고 오래된 눈덩이를 치워야 한다고 알린다.
+    /// </summary>
+    public long SnowballLimitHits { get; private set; }
+
     /// <summary>그 점에 보이는 눈덩이(여럿이면 위에 그려진 것). 마우스 기능이 꺼져 있거나 일시 정지된 모니터면 null.</summary>
     public Snowball? SnowballAt(float x, float y)
     {
@@ -308,6 +314,7 @@ public sealed partial class SnowSimulation
     {
         if (_balls.Count >= MaxSnowballs)
         {
+            SnowballLimitHits++;
             return null;
         }
 

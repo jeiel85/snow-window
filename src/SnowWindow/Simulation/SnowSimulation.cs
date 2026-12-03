@@ -90,6 +90,9 @@ public sealed partial class SnowSimulation
 
     public int ParticleCount => _count;
 
+    /// <summary>눈덩이 뭉치기·움직이기에 쓴 시간(Stopwatch 틱, 누적). 프로파일 로그용.</summary>
+    public long SnowballTicks { get; private set; }
+
     /// <summary>이번 프레임에 눈을 받는 창들의 더미, z-order 위→아래.</summary>
     public IReadOnlyList<Pile> WindowPilesTopFirst => _windowOrder;
 
@@ -238,7 +241,9 @@ public sealed partial class SnowSimulation
         _gatherPile = null;
         if (MouseInteraction && _cursorValid && _carried == null)
         {
+            long gatherStart = System.Diagnostics.Stopwatch.GetTimestamp();
             Gather(dt);
+            SnowballTicks += System.Diagnostics.Stopwatch.GetTimestamp() - gatherStart;
             KickPiles(dt);
         }
         else
@@ -246,7 +251,9 @@ public sealed partial class SnowSimulation
             ResetRub();
         }
 
+        long stepStart = System.Diagnostics.Stopwatch.GetTimestamp();
         StepSnowballs(dt);
+        SnowballTicks += System.Diagnostics.Stopwatch.GetTimestamp() - stepStart;
     }
 
     internal void InjectParticle(Particle particle)

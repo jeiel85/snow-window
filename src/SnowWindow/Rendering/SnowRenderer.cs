@@ -202,13 +202,14 @@ internal sealed class SnowRenderer : IDisposable
             _ctx.FillGeometry(shape.Geometry, _pileBrush);
         }
 
+        t = profiler.Add(FrameProfiler.Piles, t);
         _ctx.Transform = world;
         if (sim.Snowballs.Count > 0)
         {
             _snowballs.Draw(_ctx, sim.Snowballs, b); // 쌓인 눈 앞, 내리는 눈 뒤
         }
 
-        t = profiler.Add(FrameProfiler.Piles, t);
+        t = profiler.Add(FrameProfiler.Snowballs, t);
         if (spriteCount > 0)
         {
             _ctx.AntialiasMode = AntialiasMode.Aliased; // 스프라이트 배치 필수 조건

@@ -9,14 +9,16 @@ internal sealed class FrameProfiler
 {
     public const int Scan = 0;
     public const int Simulate = 1;
-    public const int Prepare = 2;
-    public const int Piles = 3;
-    public const int Sprites = 4;
-    public const int EndDraw = 5;
-    public const int Present = 6;
+    public const int SnowballSimulate = 2; // 시뮬레이션 안에 포함된 눈덩이 몫
+    public const int Prepare = 3;
+    public const int Piles = 4;
+    public const int Snowballs = 5;
+    public const int Sprites = 6;
+    public const int EndDraw = 7;
+    public const int Present = 8;
 
     private static readonly string[] StageNames =
-        { "창 추적", "시뮬레이션", "그리기 준비", "더미", "눈송이", "EndDraw", "Present" };
+        { "창 추적", "시뮬레이션", "(그중 눈덩이)", "그리기 준비", "더미", "눈덩이", "눈송이", "EndDraw", "Present" };
 
     private readonly long[] _ticks = new long[StageNames.Length];
     private int _frames;
@@ -39,7 +41,16 @@ internal sealed class FrameProfiler
         return now;
     }
 
-    public void EndFrame(int particleCount, int windowCount)
+    /// <summary>다른 곳에서 잰 시간(Stopwatch 틱)을 stage에 더한다.</summary>
+    public void AddTicks(int stage, long ticks)
+    {
+        if (Enabled)
+        {
+            _ticks[stage] += ticks;
+        }
+    }
+
+    public void EndFrame(int particleCount, int windowCount, int snowballCount)
     {
         if (!Enabled)
         {
@@ -55,7 +66,7 @@ internal sealed class FrameProfiler
         }
 
         var parts = StageNames.Select((name, i) => $"{name} {_ticks[i] * 1000.0 / Stopwatch.Frequency / _frames:F2}");
-        Log.Info($"[프로파일] {_frames / elapsed:F1}fps, 입자 {particleCount}개, 창 {windowCount}개 | ms/프레임: {string.Join(", ", parts)}");
+        Log.Info($"[프로파일] {_frames / elapsed:F1}fps, 입자 {particleCount}개, 창 {windowCount}개, 눈덩이 {snowballCount}개 | ms/프레임: {string.Join(", ", parts)}");
         Array.Clear(_ticks);
         _frames = 0;
         _windowStart = now;

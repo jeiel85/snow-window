@@ -145,6 +145,23 @@ internal static class Weather
         return ParseCurrentWeather(json) ?? throw new InvalidDataException("날씨 응답에 현재 날씨가 없습니다.");
     }
 
+    /// <summary>
+    /// 확인 실패 이유를 메뉴·알림에 보일 짧은 한국어로. 자세한 내용은 로그에 남긴다.
+    /// 한도에 걸렸는지, 응답 형식이 바뀌었는지를 사용자도 구분할 수 있게 한다.
+    /// </summary>
+    public static string DescribeFailure(Exception ex) => ex switch
+    {
+        // 위치 조회는 마지막으로 시도한 서비스의 오류를 안에 담아 던진다.
+        InvalidDataException { InnerException: { } inner } => $"위치 확인 실패 — {DescribeFailure(inner)}",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => "요청 한도 초과(HTTP 429)",
+        HttpRequestException { StatusCode: { } status } => $"서비스 오류(HTTP {(int)status})",
+        HttpRequestException => "연결 실패",
+        TimeoutException or OperationCanceledException => "응답 없음",
+        JsonException => "응답 형식이 바뀜",
+        InvalidDataException => "응답에 필요한 값이 없음",
+        _ => ex.Message,
+    };
+
     private static bool TryGetNumber(JsonElement e, string name, out double value)
     {
         value = 0;

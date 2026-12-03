@@ -38,6 +38,14 @@ internal sealed class SnowEngine : IDisposable
     /// <summary>그래픽 오류가 반복돼 엔진이 스스로 멈췄을 때(엔진 스레드에서 호출됨).</summary>
     public event Action<string>? Faulted;
 
+    /// <summary>
+    /// 눈덩이가 최대 개수라 문질러도 새로 뭉치지 못했을 때(엔진 스레드에서 호출됨).
+    /// 같은 상황이 계속 이어지는 동안에는 <see cref="LimitNoticeInterval"/>에 한 번만 알린다.
+    /// </summary>
+    public event Action? SnowballLimitReached;
+
+    private static readonly TimeSpan LimitNoticeInterval = TimeSpan.FromMinutes(10);
+
     public void Start() => _thread.Start();
 
     public void SetEnabled(bool enabled)
@@ -104,6 +112,8 @@ internal sealed class SnowEngine : IDisposable
         var profiler = new FrameProfiler();
         var clock = Stopwatch.StartNew();
         double last = 0, nextFrame = 0, nextMonitorPoll = 0, nextKeepOnTop = 0, retryAt = 0, nextForcedScan = 0;
+        double nextLimitNotice = 0;
+        long limitHits = 0;
         IReadOnlyList<WindowSnapshot> windows = Array.Empty<WindowSnapshot>();
         bool running = false;
 
@@ -189,8 +199,21 @@ internal sealed class SnowEngine : IDisposable
                     : new CursorSample(0, 0, false); // 보안 데스크톱(UAC) 등에서는 커서를 읽을 수 없다
 
                 t0 = profiler.Add(FrameProfiler.Scan, t0);
+                long snowballTicks = sim.SnowballTicks;
                 sim.Update((float)(now - last), windows, cursor);
+                profiler.AddTicks(FrameProfiler.SnowballSimulate, sim.SnowballTicks - snowballTicks);
                 last = now;
+                if (sim.SnowballLimitHits != limitHits)
+                {
+                    limitHits = sim.SnowballLimitHits;
+                    if (now >= nextLimitNotice)
+                    {
+                        nextLimitNotice = now + LimitNoticeInterval.TotalSeconds;
+                        Log.Info($"눈덩이가 {SnowSimulation.MaxSnowballs}개라 더 뭉치지 않습니다");
+                        SnowballLimitReached?.Invoke();
+                    }
+                }
+
                 if (grab != null)
                 {
                     UpdateGrabHandle(grab, sim, cursor, renderer != null);
@@ -224,7 +247,7 @@ internal sealed class SnowEngine : IDisposable
                     }
                 }
 
-                profiler.EndFrame(sim.ParticleCount, windows.Count);
+                profiler.EndFrame(sim.ParticleCount, windows.Count, sim.Snowballs.Count);
                 nextFrame += 1.0 / _framesPerSecond;
                 double after = clock.Elapsed.TotalSeconds;
                 if (nextFrame < after - 0.1)
@@ -271,6 +294,12 @@ internal sealed class SnowEngine : IDisposable
                 grab.Cancel(); // 마우스 기능을 껐거나 그래픽 장치를 다시 만드는 중
             }
 
+            return;
+        }
+
+        if (grab.PassingThrough)
+        {
+            grab.Hide(); // 아래 창으로 넘긴 단추를 놓을 때까지(놓기 입력도 아래 창이 받아야 한다)
             return;
         }
 
